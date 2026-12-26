@@ -7,7 +7,7 @@ followed by a Kalman filter + ByteTrack tracker.
 - [x] Detection: YOLOv8s fine-tuned on VisDrone-DET (trained on Colab T4)
 - [x] Tracking: Kalman filter + ByteTrack core (synthetic test passed)
 - [x] Tracking evaluation on VisDrone-MOT-val (7 sequences)
-- [ ] Demo video (`scripts/make_demo.py`)
+- [x] Demo video (`scripts/make_demo.py`)
 
 ROS 2 detection and tracking nodes are included but have not been tested.
 
@@ -75,6 +75,11 @@ Evaluate tracking:
 ```powershell
 python scripts\eval_tracking.py --weights weights\best.pt --root data\VisDrone2019-MOT-val\VisDrone2019-MOT-val --stride 1
 ```
+## Demo
+
+
+https://github.com/user-attachments/assets/d39a78f4-ce96-44f1-ade2-c79a489e4462
+
 
 ## Known issues
 - `motmetrics` calls `np.asfarray` (removed in NumPy 2); `eval_tracking.py` avoids it by computing IoU itself.
