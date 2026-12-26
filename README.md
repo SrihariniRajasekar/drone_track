@@ -1,16 +1,15 @@
 # DroneTrack
 
-Replay recorded drone data through ROS 2: detect and track objects in the video,
-and separately estimate the drone's own pose and motion.
+Detect and track objects in drone video: a YOLOv8s detector fine-tuned on VisDrone,
+followed by a Kalman filter + ByteTrack tracker.
 
 ## Status
-- [x] Stage 1 detection: YOLOv8s fine-tuned on VisDrone-DET (trained on Colab T4), ROS 2 node written
-- [x] Stage 2 tracking: Kalman filter + ByteTrack core (synthetic test passed), ROS 2 node, MOTA/IDF1 eval script written
-- [ ] Tracking evaluation on VisDrone-MOT (script ready, not yet run: hit a Windows memory error, see Known issues)
-- [ ] Stage 3 visual odometry (C++/OpenCV, stereo, EuRoC)
-- [ ] Stage 4 EKF fusion
-- [ ] Stage 5 ONNX / TensorRT benchmark
-- [ ] Stage 6 RViz2 visualization
+- [x] Detection: YOLOv8s fine-tuned on VisDrone-DET (trained on Colab T4)
+- [x] Tracking: Kalman filter + ByteTrack core (synthetic test passed)
+- [x] Tracking evaluation on VisDrone-MOT-val (7 sequences)
+- [ ] Demo video (`scripts/make_demo.py`)
+
+ROS 2 detection and tracking nodes are included but have not been tested.
 
 ## Results so far
 
@@ -23,34 +22,42 @@ Detection: YOLOv8s, 50 epochs, imgsz 960, trained on VisDrone2019-DET train (647
 
 Strongest classes on test-dev: car (0.792 mAP50), bus (0.616). Weakest: people (0.207), bicycle (0.174), awning-tricycle (0.244).
 
-Speed numbers are not final. The validation-time figures (7 to 13 ms/image on a T4) are noisy;
-a proper warmed-up benchmark is planned for Stage 5.
+Speed has not been properly benchmarked.
 
-Tracking (MOTA, IDF1), state estimation (ATE) and TensorRT speed: not yet measured.
+Tracking: detector + ByteTrack on VisDrone2019-MOT-val, all frames (stride 1), imgsz 960.
+
+| Sequence | MOTA | IDF1 | ID switches |
+|---|---|---|---|
+| uav0000086_00000_v | 0.543 | 0.691 | 67 |
+| uav0000117_02622_v | 0.403 | 0.509 | 287 |
+| uav0000137_00458_v | 0.478 | 0.604 | 671 |
+| uav0000182_00000_v | 0.178 | 0.518 | 171 |
+| uav0000268_05773_v | 0.130 | 0.314 | 8 |
+| uav0000305_00000_v | 0.141 | 0.605 | 259 |
+| uav0000339_00001_v | 0.487 | 0.549 | 112 |
+| **Overall** | **0.374** | **0.564** | **1575** |
+
+These come from `scripts/eval_tracking.py`, not the official VisDrone toolkit: all 10 classes,
+class-agnostic matching at IoU 0.5, and tracks mostly inside ignored regions are dropped.
+Do not compare them directly with published leaderboard numbers.
 
 ## Datasets
 | Purpose | Dataset | Notes |
 |---|---|---|
 | Detection + tracking | **VisDrone** (DET + MOT) | drone-shot, 10 classes, tracking IDs |
-| State estimation (VO + EKF) | **EuRoC MAV** | stereo + IMU + ground truth, ROS bags |
-| Single-dataset fallback | KITTI | stereo, LiDAR, IMU, tracking labels, but car footage |
-
-EuRoC has no objects, so it is NOT used for detection.
 
 ## Repo layout
 ```
-scripts/        setup_windows.ps1, train_detector.py, eval_detector.py, eval_tracking.py
+scripts/        setup_windows.ps1, train_detector.py, eval_detector.py, eval_tracking.py, make_demo.py
 src/
   dronetrack_detection/   ROS 2 YOLO node
   dronetrack_tracking/    ByteTrack + Kalman core (tracker.py) and ROS 2 node
-  dronetrack_data/        (empty) rosbag player
-  dronetrack_vo/          (empty) stereo visual odometry
 ```
 Data, weights and run outputs are git-ignored; see below for how to get them.
 
 ## Reproduce
 
-Windows setup (keeps everything on E:):
+Windows setup (venv and caches stay in the project folder):
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
 .\.venv\Scripts\Activate.ps1
@@ -72,15 +79,8 @@ python scripts\eval_tracking.py --weights weights\best.pt --root data\VisDrone20
 ## Known issues
 - `motmetrics` calls `np.asfarray` (removed in NumPy 2); `eval_tracking.py` avoids it by computing IoU itself.
   Other incompatibilities in `motmetrics` are possible.
-- The first tracking evaluation attempt failed with a Windows `MemoryError` while importing NumPy
-  (system memory or page file exhausted), not a code error. Free RAM or move the page file to another drive.
 - IoU-only association can swap IDs when two objects overlap (seen in a synthetic test); appearance
   features (DeepSORT-style) would address it.
-- Stage 3 onward needs Linux (WSL2 or Ubuntu) for ROS 2; TensorRT needs an NVIDIA GPU (Colab T4 works).
 
-## Next steps
-1. Run `eval_tracking.py` and record MOTA / IDF1.
-2. Stereo visual odometry on EuRoC (C++/OpenCV), evaluate ATE with `evo`.
-3. EKF fusion of IMU and visual odometry.
-4. ONNX export, TensorRT FP16 benchmark vs PyTorch.
-5. RViz2 visualization.
+## Possible extensions
+Visual odometry, sensor fusion and an ONNX speed benchmark.

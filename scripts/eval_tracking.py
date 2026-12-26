@@ -16,14 +16,32 @@ VALID = set(range(1, 11))  # categories 0 (ignored) and 11 (others) are dropped
 
 
 def load_gt(path):
-    """Returns {frame: [(id, [x1,y1,x2,y2]), ...]}"""
-    gt = {}
+    """Returns ({frame: [(id, box), ...]}, {frame: [ignored box, ...]}), boxes as x1,y1,x2,y2."""
+    gt, ignored = {}, {}
     for row in np.loadtxt(path, delimiter=",", ndmin=2):
         f, tid, x, y, w, h, score, cat = row[:8]
+        box = [x, y, x + w, y + h]
         if score == 0 or int(cat) not in VALID:
-            continue
-        gt.setdefault(int(f), []).append((int(tid), [x, y, x + w, y + h]))
-    return gt
+            ignored.setdefault(int(f), []).append(box)
+        else:
+            gt.setdefault(int(f), []).append((int(tid), box))
+    return gt, ignored
+
+
+def drop_ignored(out, gt_boxes, ignored_boxes):
+    """Drop tracks mostly inside an ignored box, unless they match a real GT box."""
+    if not out or not ignored_boxes:
+        return out
+    matched = iou_matrix([o[1] for o in out], gt_boxes)
+    keep = []
+    for k, o in enumerate(out):
+        x1, y1, x2, y2 = o[1]
+        area = max((x2 - x1) * (y2 - y1), 1e-9)
+        covered = max(max(min(x2, c) - max(x1, a), 0) * max(min(y2, d) - max(y1, b), 0)
+                      for a, b, c, d in ignored_boxes) / area
+        if covered <= 0.5 or (matched[k] >= 0.5).any():
+            keep.append(o)
+    return keep
 
 
 def main():
@@ -43,7 +61,7 @@ def main():
         seqs = seqs[:a.max_seqs]
 
     for seq in seqs:
-        gt = load_gt(os.path.join(a.root, "annotations", seq + ".txt"))
+        gt, ignored = load_gt(os.path.join(a.root, "annotations", seq + ".txt"))
         frames = sorted(glob.glob(os.path.join(a.root, "sequences", seq, "*.jpg")))
         tracker, acc = ByteTracker(), mm.MOTAccumulator(auto_id=True)
         t0 = time.time()
@@ -59,6 +77,7 @@ def main():
             out = tracker.update(dets)
 
             g = gt.get(i, [])
+            out = drop_ignored(out, [b for _, b in g], ignored.get(i, []))
             gids = [t for t, _ in g]
             pids = [o[0] for o in out]
             if g and out:
